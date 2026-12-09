@@ -1,0 +1,40 @@
+# --- 基础工具 ---
+requests
+httpx
+python-dotenv
+loguru
+# --- 代理支持 ---
+PySocks          # 让 requests 支持 socks5 代理
+socksio          # 让 httpx 支持 socks5 代理
+
+# --- 数据库连接验活 ---
+pymysql
+psycopg2-binary
+redis
+pymongo
+sqlalchemy
+elasticsearch
+cassandra-driver
+influxdb-client
+clickhouse-driver
+mysql-connector-python
+# --- 云服务 API Key 验活 (AWS, GCP, Azure) ---
+boto3
+google-cloud-storage
+azure-identity
+azure-mgmt-resource
+
+# --- AI 服务 API Key 验活 ---
+openai
+anthropic
+google-generativeai
+huggingface_hub
+
+# --- 密钥与证书处理 (公私钥、SSH、JWT) ---
+cryptography
+paramiko
+PyJWT
+phonenumbers
+python-stdnum
+email-validator
+luhnchecker

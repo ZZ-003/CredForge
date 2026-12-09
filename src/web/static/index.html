@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CredForge</title>
+    <link rel="stylesheet" href="/static/styles.css?v=overview-height-fix-20260705" />
+  </head>
+  <body>
+    <main id="loginView" class="login-shell">
+      <section class="login-panel">
+        <div>
+          <p class="eyebrow">Credential Audit Platform</p>
+          <h1>CredForge</h1>
+          <p class="muted">多模态凭据发现、沙箱验证、证据报告与模板复用平台</p>
+        </div>
+        <form id="loginForm" class="stack">
+          <label>
+            用户名
+            <input name="username" autocomplete="username" value="admin" />
+          </label>
+          <label>
+            密码
+            <input name="password" type="password" autocomplete="current-password" value="admin123" />
+          </label>
+          <button type="submit">登录</button>
+          <p id="loginError" class="error"></p>
+        </form>
+      </section>
+    </main>
+
+    <main id="appView" class="studio-shell hidden">
+      <aside class="activity-bar">
+        <div class="activity-brand">CP</div>
+        <nav>
+          <button class="nav-button active" data-view="studio" title="Overview">⌂<span>Overview</span></button>
+          <button class="nav-button" data-view="dataset" title="Datasets">▦<span>Data</span></button>
+          <button class="nav-button" data-view="audit" title="Scans">⌕<span>Scans</span></button>
+          <button class="nav-button" data-view="chat" title="LLM Chat Leak">✎<span>Chat</span></button>
+          <button class="nav-button" data-view="pipeline" title="Evidence Pipeline">⛓<span>Evidence</span></button>
+          <button class="nav-button" data-view="reports" title="Reports">◫<span>Reports</span></button>
+          <button class="nav-button" data-view="templates" title="Memory">◇<span>Memory</span></button>
+          <button class="nav-button" data-view="logs" title="Logs">≡<span>Logs</span></button>
+        </nav>
+        <button id="logoutBtn" class="ghost icon-exit" title="退出登录">↩</button>
+      </aside>
+
+      <section class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">CredForge Platform</p>
+            <h1 id="viewTitle">Overview</h1>
+            <p id="viewSubtitle" class="muted">从数据源到验证证据、评测报告和模板复用的凭据审计工作台</p>
+          </div>
+          <div class="top-actions">
+            <span id="modeBadge" class="badge">Demo Ready</span>
+            <button id="refreshBtn" class="secondary">刷新</button>
+          </div>
+        </header>
+
+        <section id="studioView" class="view">
+          <div class="hero-band">
+            <div>
+              <h2>凭据泄露审计工作台</h2>
+              <p>聚焦四件事：发现泄露凭据，验证是否真实可用，沉淀可追溯证据，并把成功验证逻辑复用为模板。</p>
+            </div>
+            <div class="hero-actions">
+              <button id="quickDemoBtn">生成 Demo 数据</button>
+              <button id="quickRunBtn" class="secondary">运行审计闭环</button>
+            </div>
+          </div>
+          <div id="workflowSteps" class="workflow-steps">
+            <article>
+              <span>1</span>
+              <strong>Discover</strong>
+              <small>文件、仓库和多模态样本中的凭据线索</small>
+            </article>
+            <article>
+              <span>2</span>
+              <strong>Verify</strong>
+              <small>在沙箱中验证凭据是否真实可用</small>
+            </article>
+            <article>
+              <span>3</span>
+              <strong>Evidence</strong>
+              <small>保留 Pipeline、日志和结果证据链</small>
+            </article>
+            <article>
+              <span>4</span>
+              <strong>Reuse</strong>
+              <small>把验证逻辑沉淀为可复用模板</small>
+            </article>
+          </div>
+          <div class="platform-focus">
+            <div><strong>发现</strong><span>从文件、仓库和多模态内容提取凭据线索</span></div>
+            <div><strong>验证</strong><span>在隔离沙箱中确认凭据是否真实可用</span></div>
+            <div><strong>证据</strong><span>保留 Pipeline、日志和评测结果，方便复核</span></div>
+            <div><strong>复用</strong><span>把成功验证逻辑沉淀成模板，降低后续成本</span></div>
+          </div>
+          <div id="overviewMetrics" class="metric-row studio-metrics"></div>
+          <div class="studio-grid">
+            <section class="panel">
+              <div class="panel-title">
+                <h3>审计工作流</h3>
+                <span class="badge">Evidence-first</span>
+              </div>
+              <div id="studioWorkflow" class="workflow-board">
+                <div class="detail-empty compact">正在读取当前演示进度…</div>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-title">
+                <h3>运行状态</h3>
+                <span id="currentRunBadge" class="badge">未运行</span>
+              </div>
+              <div id="demoGuide" class="demo-guide"></div>
+              <div id="runSummary" class="run-summary">
+                <div class="detail-empty compact">生成数据集后开始一轮演示</div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="datasetView" class="view hidden">
+          <div class="split studio-split">
+            <section class="panel">
+              <div class="panel-title">
+                <h3>Dataset Lab</h3>
+                <button id="createDatasetBtn">生成数据集</button>
+              </div>
+              <form id="datasetForm" class="dataset-controls">
+                <label>数据集名称<input name="name" value="CredForge Custom Corpus" /></label>
+                <label>样本数量<input name="sample_count" type="number" min="1" max="500" value="12" /></label>
+                <label>Active 比例<input name="active_ratio" type="number" min="0" max="100" value="70" /></label>
+                <label>场景风格
+                  <select name="scenario_style">
+                    <option value="enterprise">enterprise</option>
+                    <option value="developer">developer</option>
+                    <option value="incident-response">incident-response</option>
+                    <option value="training">training</option>
+                  </select>
+                </label>
+                <fieldset>
+                  <legend>模态</legend>
+                  <label><input type="checkbox" name="modalities" value="config" checked /> config</label>
+                  <label><input type="checkbox" name="modalities" value="code" checked /> code</label>
+                  <label><input type="checkbox" name="modalities" value="image" checked /> image</label>
+                  <label><input type="checkbox" name="modalities" value="video" /> video</label>
+                  <label><input type="checkbox" name="modalities" value="audio" checked /> audio</label>
+                  <label><input type="checkbox" name="modalities" value="pdf" /> pdf</label>
+                  <label><input type="checkbox" name="modalities" value="word" checked /> word</label>
+                  <label><input type="checkbox" name="modalities" value="ppt" checked /> ppt</label>
+                </fieldset>
+                <fieldset>
+                  <legend>Secret 类型</legend>
+                  <label><input type="checkbox" name="secret_types" value="Redis Connection String" checked /> Redis</label>
+                  <label><input type="checkbox" name="secret_types" value="OpenAI API Key" checked /> OpenAI</label>
+                  <label><input type="checkbox" name="secret_types" value="GitHub Personal Access Token" checked /> GitHub</label>
+                  <label><input type="checkbox" name="secret_types" value="Database Connection String" checked /> Postgres</label>
+                  <label><input type="checkbox" name="secret_types" value="AWS Access Key ID" checked /> AWS</label>
+                  <label><input type="checkbox" name="secret_types" value="MongoDB Connection String" checked /> MongoDB</label>
+                  <label><input type="checkbox" name="secret_types" value="Hugging Face API Token" /> Hugging Face</label>
+                  <label><input type="checkbox" name="secret_types" value="Sentry DSN" /> Sentry</label>
+                </fieldset>
+              </form>
+              <div id="datasetList" class="list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title">
+                <h3>样本 Manifest</h3>
+                <div class="panel-actions">
+                  <span id="datasetSampleCount" class="badge">0</span>
+                  <button id="runDatasetDemoBtn" class="secondary">Demo 审计</button>
+                  <button id="runDatasetLiveBtn" class="secondary">Live 审计</button>
+                </div>
+              </div>
+              <div id="datasetDetail" class="detail-empty">创建或选择一个数据集</div>
+            </section>
+          </div>
+        </section>
+
+        <section id="auditView" class="view hidden">
+          <div class="panel">
+            <div class="source-tabs">
+              <button type="button" class="source-tab active" data-source-tab="file">上传文件</button>
+              <button type="button" class="source-tab" data-source-tab="repository">GitHub 仓库</button>
+            </div>
+            <form id="uploadForm" class="upload-grid">
+              <label class="file-box">
+                <span>选择待审计文件</span>
+                <input name="file" type="file" required />
+              </label>
+              <label class="check-row">
+                <input name="enable_memory" type="checkbox" checked />
+                启用模板记忆
+              </label>
+              <label class="check-row">
+                <input name="enable_diagnosis" type="checkbox" checked />
+                启用失败修复
+              </label>
+              <button type="submit">开始审计</button>
+            </form>
+            <form id="repositoryForm" class="repository-grid hidden">
+              <label>
+                <span>公开 GitHub 仓库地址</span>
+                <input name="source_url" type="url" placeholder="https://github.com/owner/repository" required />
+              </label>
+              <label class="check-row">
+                <input name="enable_memory" type="checkbox" checked />
+                启用模板记忆
+              </label>
+              <label class="check-row">
+                <input name="enable_diagnosis" type="checkbox" checked />
+                启用失败修复
+              </label>
+              <button type="submit">扫描仓库</button>
+              <p class="form-hint">扫描源码、配置和文档中的凭据；跳过依赖目录、二进制和大文件。选中的文本会发送到当前配置的 AI 模型服务。</p>
+            </form>
+          </div>
+
+          <div class="split">
+            <section class="panel">
+              <div class="panel-title">
+                <h3>审计任务</h3>
+                <span id="jobCount" class="badge">0</span>
+              </div>
+              <div id="auditList" class="list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title">
+                <h3>结果详情</h3>
+                <span id="selectedStatus" class="badge">未选择</span>
+              </div>
+              <div id="auditProgress" class="progress-card hidden">
+                <div class="progress-head">
+                  <span id="phaseLabel">等待审计…</span>
+                  <strong id="phasePercent">0%</strong>
+                </div>
+                <div class="progress-track"><span id="phaseBar"></span></div>
+              </div>
+              <div id="resultDetail" class="detail-empty">选择一个审计任务查看结果</div>
+            </section>
+          </div>
+        </section>
+
+        <section id="chatView" class="view hidden">
+          <div class="chat-layout">
+            <section class="panel chat-panel">
+              <div class="panel-title">
+                <div>
+                  <h3>LLM Chat</h3>
+                  <p class="muted">真实对话场景中的本地秘密防护网关</p>
+                </div>
+                <span id="chatModelBadge" class="badge">gpt-5.2 · Local Guard</span>
+              </div>
+              <div id="chatMessages" class="chat-messages">
+                <article class="chat-message assistant">
+                  <div class="chat-role">LLM</div>
+                  <div class="chat-bubble">在这里模拟用户与大语言模型的对话。系统会先在本地检测用户输入，发现秘密时拦截并标红，不会把秘密发送给模型。</div>
+                </article>
+              </div>
+              <form id="chatForm" class="chat-composer">
+                <div id="chatDraftStatus" class="chat-draft-status safe">
+                  <strong>Local Guard ready</strong>
+                  <span>输入内容会先在本地检测。</span>
+                </div>
+                <textarea name="message" rows="4" placeholder="输入排障对话、日志或配置片段。检测在本地执行，发现秘密时会先拦截。" required></textarea>
+                <div id="chatDraftReview" class="chat-draft-review hidden"></div>
+                <div class="chat-actions">
+                  <button type="button" id="detectConversationBtn" class="secondary">安全检查</button>
+                  <button type="button" id="clearDraftBtn" class="secondary">清空</button>
+                  <button type="button" id="maskAndSendBtn" class="secondary">掩码并发送</button>
+                  <button type="submit">发送</button>
+                </div>
+              </form>
+            </section>
+            <section class="panel chat-guard-panel">
+              <div class="panel-title">
+                <h3>Local Guard</h3>
+                <span id="chatLeakBadge" class="badge">未检测</span>
+              </div>
+              <div id="chatDetectionResult" class="detail-empty">发送消息或检测当前对话后显示结果</div>
+            </section>
+          </div>
+        </section>
+
+        <section id="pipelineView" class="view hidden">
+          <div class="panel">
+            <div class="panel-title">
+              <h3>Evidence Pipeline</h3>
+              <div class="panel-actions">
+                <span id="pipelineDatasetBadge" class="badge">未选择数据集</span>
+                <button id="pipelineRunDemoBtn" class="secondary">运行 Demo</button>
+              </div>
+            </div>
+            <div id="pipelineOverview" class="pipeline-monitor"></div>
+          </div>
+        </section>
+
+        <section id="reportsView" class="view hidden">
+          <div class="split studio-split">
+            <section class="panel">
+              <div class="panel-title">
+                <h3>评测与证据报告</h3>
+                <span id="reportDatasetName" class="badge">未选择</span>
+              </div>
+              <div id="reportMetrics" class="metric-row"></div>
+              <div id="reportRows" class="list report-list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title">
+                <h3>报告结构</h3>
+                <span class="badge">Ready</span>
+              </div>
+              <div class="report-outline">
+                <div><strong>1. 数据集构造</strong><span>模态、场景、secret 类型、真假标签</span></div>
+                <div><strong>2. 检测链路</strong><span>提取、生成、沙箱、修复、学习</span></div>
+                <div><strong>3. 结果评测</strong><span>Precision、Recall、F1、漏报定位</span></div>
+                <div><strong>4. 开发者入口</strong><span>VS Code 扫描和 Studio 证据链</span></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="logsView" class="view hidden">
+          <div class="panel">
+            <div class="panel-title">
+              <h3>运行日志</h3>
+              <select id="logJobSelect"></select>
+            </div>
+            <pre id="logOutput" class="log-output"></pre>
+          </div>
+        </section>
+
+        <section id="templatesView" class="view hidden">
+          <div class="split">
+            <section class="panel">
+              <div class="panel-title">
+                <h3>模板库</h3>
+                <span id="templateCount" class="badge">0</span>
+              </div>
+              <input id="templateSearch" class="template-search" placeholder="搜索类型、字段或描述" />
+              <div id="templateList" class="list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title">
+                <h3>新增模板</h3>
+              </div>
+              <form id="templateForm" class="stack">
+                <label>凭据类型<input name="key_type" placeholder="Postgres" required /></label>
+                <label>字段列表<input name="key_keys" placeholder="host,port,username,password" required /></label>
+                <label>依赖命令<input name="commands" placeholder="pip install psycopg2-binary" /></label>
+                <label>验证代码<textarea name="code_template" rows="11" required></textarea></label>
+                <button type="submit">保存模板</button>
+              </form>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <aside class="inspector">
+        <div class="panel-title">
+          <h3>Run Checklist</h3>
+          <span class="badge">Status</span>
+        </div>
+        <div id="investigatorPanel" class="investigator-body"></div>
+      </aside>
+    </main>
+
+    <script src="/static/app.js?v=overview-height-fix-20260705"></script>
+  </body>
+</html>

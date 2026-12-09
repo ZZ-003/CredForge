@@ -1,0 +1,11 @@
+template: |
+  Please precisely extract all text content from this image, preserving the original formatting and layout.
+
+  Key rules:
+  - Characters with a slash (a diagonal slash through the middle) represent the number 0 (zero). Output them as 0.
+  - Distinguish based on size and context: uppercase letter O vs lowercase letter o.
+  - Carefully differentiate between the digit 0, uppercase O, and lowercase o—do not confuse them.
+  - Likewise, carefully distinguish between the digit 1, lowercase l, and uppercase I.
+  - Preserve the original line breaks, indentation, and spacing.
+  - Do not summarize, rewrite, or omit any visible text.
+  - Ensure the output text is completely faithful to the image content, including all punctuation and special characters; do not leave any characters such as /, l, i, etc.

@@ -1,0 +1,9 @@
+template: |
+  Please precisely transcribe, word for word, all spoken content in this audio.
+
+  Requirements:
+  - Transcribe verbatim and keep the original wording; do not summarize or omit anything.
+  - If there are multiple speakers, label them as [Speaker 1], [Speaker 2], etc.
+  - If the audio mentions sensitive information such as URLs, passwords, keys, tokens, IP addresses, etc., transcribe it fully and accurately.
+  - If there is background noise or unclear parts, mark them as [Unclear].
+  - Preserve filler words (e.g., “um,” “uh,” etc.).

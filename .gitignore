@@ -1,0 +1,17 @@
+.venv/
+.screenshots/
+.env
+config/config.toml
+logs/
+memory/
+MultiSecretBench/
+packaging/
+question/
+samples/
+vscode-extension/
+web_data/
+复盘 copy.md
+复盘.md
+复习.md
+QA2meeting.md
+temp_openai_key.py

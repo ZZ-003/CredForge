@@ -15,3 +15,7 @@ web_data/
 复习.md
 QA2meeting.md
 temp_openai_key.py
+tests/
+temp_deepseek_key.py
+__pycache__
+.trae

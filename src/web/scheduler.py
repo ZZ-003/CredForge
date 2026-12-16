@@ -34,9 +34,8 @@ class AuditScheduler:
         self.lock_file = None
         self.reserved = 0  # 已被提交请求预订、尚未正式入队的名额数
         self.active_ids: set[str] = set()  # 已被工作线程领取的 job_id 集合
-        # 每个提交线程分别记录其预留名额，避免并发请求互相占用名额。
-        self._reservation_stack = threading.local()
-        self._published = threading.local()
+        self._reservation_stack = threading.local() # 每个提交线程自己记录“我还预留了几个”
+        self._published = threading.local() # 每个提交线程自己记录“我已发布了几个”
 
     def _acquire_instance(self) -> None:
         """锁住数据目录，防止两个服务进程同时恢复或执行同一批任务。"""
@@ -112,6 +111,7 @@ class AuditScheduler:
         """提前预留待入队名额；退出 with 时返还未发布的部分"""
         with self.lock:  # 表示同一时刻只允许一个线程执行这段容量计算
             waiting = self.queue.qsize() - sum(1 for job_id in self.queue.queue if job_id in self.active_ids)
+            # 判断服务是否正在关闭，以及 已在等待的任务数 + 已被别人预留但尚未入队的名额 + 本次申请数 是否大于容量
             if self.stopping.is_set() or waiting + self.reserved + amount > self.capacity:
                 raise QueueFullError("审计等待队列已满")
             self.reserved += amount
@@ -152,9 +152,11 @@ class AuditScheduler:
                 self.queue.queue.extend(ids)
                 self.queue.unfinished_tasks += len(ids)
                 self.queue.not_empty.notify_all()
+
                 stack[-1] -= len(ids)
                 published[-1] += len(ids)
                 self.reserved -= len(ids)
+                
                 self._reservation_stack.amounts = stack
                 self._published.counts = published
             finally:

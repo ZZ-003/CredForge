@@ -114,29 +114,8 @@ class NodeExtractor:
             return ""
             
         try:
-            root_logger = logging.getLogger()
-            original_root_level = root_logger.level
-            original_disable_level = logging.root.manager.disable
-            original_handlers = list(root_logger.handlers)
-
             # 使用 MediaProcessor 自动识别并处理文件内容（包含文本直接读取）
             content = self.media_processor.process(str(path))
-
-            # Some media backends (e.g., OCR toolchains) may mutate global logging
-            # state and suppress subsequent workflow INFO logs. Restore root logger.
-            try:
-                if logging.root.manager.disable != logging.NOTSET:
-                    logging.disable(logging.NOTSET)
-
-                if root_logger.level > logging.INFO:
-                    root_logger.setLevel(logging.INFO)
-
-                if not root_logger.handlers and original_handlers:
-                    for handler in original_handlers:
-                        root_logger.addHandler(handler)
-            except Exception:
-                # never block extraction result because of logging restoration
-                pass
 
             if not content:
                 self.logger.warning(f"No content extracted from {path.name}")

@@ -64,6 +64,7 @@ class NodeRunner:
         # 懒加载：不在构造时创建容器
         self.container = None
         self.client = None
+        self.job_id = None
         self.code_timeout = code_timeout or settings.CONTAINER_CODE_TIMEOUT
 
         self.env_vars = self.proxy_env.copy()
@@ -107,7 +108,12 @@ class NodeRunner:
                 "detach": True,
                 "remove": True,
                 "network_mode": "bridge",
+                "mem_limit": settings.CONTAINER_MEMORY_LIMIT,
+                "nano_cpus": settings.CONTAINER_NANO_CPUS,
+                "pids_limit": settings.CONTAINER_PIDS_LIMIT,
             }
+            if self.job_id:
+                run_kwargs["labels"] = {"credforge.job_id": self.job_id}
             if settings.CONTAINER_PROXY_ENABLED:
                 run_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
                 run_kwargs["environment"] = self.proxy_env
@@ -128,7 +134,11 @@ class NodeRunner:
             self._inject_executor(container)
         except Exception as e:
             self.logger.error(f"Error during startup phase: {e}")
-            self._cleanup()
+            if container is not None:
+                try:
+                    container.remove(force=True)
+                except Exception:
+                    self.logger.exception("Failed to clean up startup container")
             raise e
         return container, client
 

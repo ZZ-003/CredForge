@@ -134,43 +134,44 @@ class NodeLearner:
                 if self.memory:
                     # 如果（记忆管理器）支持，就先检查配方是否已存在；否则直接保存。
                     try:
-                        # 使用 search_no_count 来检查是否存在（不计入 hit_count）
-                        if hasattr(self.memory, "search_no_count"):
-                            exists = self.memory.search_no_count(
-                                learner_record.key_type, learner_record.key_keys
-                            )
-                        elif hasattr(self.memory, "search"):
-                            exists = self.memory.search(
-                                learner_record.key_type, learner_record.key_keys
-                            )
-                        else:
-                            exists = False
-
-                        if not exists:
-                            self.memory.add_recipe(
+                        if hasattr(self.memory, "add_recipe"):
+                            added = self.memory.add_recipe(
                                 key_type=learner_record.key_type,
                                 key_keys=learner_record.key_keys,
                                 code_template=template_code,
                                 commands=learner_record.commands,
                             )
-                            learner_record.memory_saved = True
+                            learner_record.memory_saved = bool(added)
+                            if not added and hasattr(self.memory, "increment_success_count"):
+                                self.memory.increment_success_count(learner_record.key_type, learner_record.key_keys)
                             memory_path = getattr(self.memory, "store_path", None)
-                            learner_record.memory_path = (
-                                str(memory_path) if memory_path else None
-                            )
-                            self.logger.info(
-                                "Successfully learned new recipe and saved to memory."
-                            )
+                            learner_record.memory_path = str(memory_path) if memory_path else None
                         else:
-                            learner_record.memory_saved = False
-                            # 如果recipe已存在，增加其success_count
-                            if hasattr(self.memory, "increment_success_count"):
-                                self.memory.increment_success_count(
+                            # 使用 search_no_count 来检查是否存在（不计入 hit_count）
+                            if hasattr(self.memory, "search_no_count"):
+                                exists = self.memory.search_no_count(
                                     learner_record.key_type, learner_record.key_keys
                                 )
-                            self.logger.info(
-                                "Recipe already exists in memory; incremented success_count."
-                            )
+                            elif hasattr(self.memory, "search"):
+                                exists = self.memory.search(
+                                    learner_record.key_type, learner_record.key_keys
+                                )
+                            else:
+                                exists = False
+                            if not exists:
+                                self.memory.add_recipe(
+                                    key_type=learner_record.key_type,
+                                    key_keys=learner_record.key_keys,
+                                    code_template=template_code,
+                                    commands=learner_record.commands,
+                                )
+                                learner_record.memory_saved = True
+                                memory_path = getattr(self.memory, "store_path", None)
+                                learner_record.memory_path = str(memory_path) if memory_path else None
+                            else:
+                                learner_record.memory_saved = False
+                                if hasattr(self.memory, "increment_success_count"):
+                                    self.memory.increment_success_count(learner_record.key_type, learner_record.key_keys)
                     except Exception as e:
                         learner_record.memory_saved = False
                         learner_record.memory_error = str(e)

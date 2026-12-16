@@ -4,6 +4,7 @@
 """
 import json
 import logging
+from pathlib import Path
 from typing import Optional
 
 from pydantic import BaseModel
@@ -15,7 +16,7 @@ logger = logging.getLogger("AppUtils")
 
 
 def save_state_snapshot(
-    state: GraphState, node_name: str, step_index: int
+    state: GraphState, node_name: str, step_index: int, artifact_dir: Optional[Path] = None
 ) -> None:
     """
     保存当前状态快照供调试
@@ -25,7 +26,7 @@ def save_state_snapshot(
         node_name: 节点名称
         step_index: 步骤索引
     """
-    snap_dir = settings.LOG_PATH / settings.run_id / "snapshots"
+    snap_dir = (artifact_dir if artifact_dir is not None else settings.LOG_PATH / settings.run_id) / "snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
     snap_file = snap_dir / f"snapshot_{step_index}_{node_name}.json"
     try:

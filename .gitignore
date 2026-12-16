@@ -3,7 +3,8 @@
 .env
 config/config.toml
 logs/
-memory/
+memory/memory_store.json
+memory/.gitkeep
 MultiSecretBench/
 packaging/
 question/

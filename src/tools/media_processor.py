@@ -3,8 +3,10 @@ import json
 import logging
 import os
 import sys
+import threading
 
 logger = logging.getLogger("MediaProcessor")
+_local_media_semaphore = threading.BoundedSemaphore(1)
 
 
 class GeminiMediaFallback:
@@ -434,6 +436,10 @@ class MediaProcessor:
         return None
 
     def process(self, file_path: str):
+        with _local_media_semaphore:
+            return self._process(file_path)
+
+    def _process(self, file_path: str):
         """
         处理媒体文件并返回提取的文本。
         本地 OCR/ASR 不可用时自动回退到 Gemini 多模态 API。

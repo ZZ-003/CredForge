@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import copy
 import logging
 import math
 import os
@@ -13,15 +14,17 @@ import threading
 import time
 import uuid
 import wave
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_community.callbacks import get_openai_callback
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from src.web.json_store import lock_for, read_json, update_job, write_json
 
 
 def _app_root() -> Path:
@@ -93,7 +96,21 @@ USERNAME = os.getenv("CREDPROBE_WEB_USER", "admin")
 PASSWORD = os.getenv("CREDPROBE_WEB_PASSWORD", "admin123")
 SECRET = os.getenv("CREDPROBE_WEB_SECRET", "dev-secret-change-me")
 
-app = FastAPI(title="CredForge Web", version="0.1.0")
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    from src.web.scheduler import AuditScheduler
+    from src.config.settings import settings
+
+    scheduler = AuditScheduler(AUDIT_DIR, WEB_DATA / ".instance.lock", settings.MAX_CONCURRENT_AUDITS, settings.MAX_QUEUED_AUDITS, _run_audit, _run_repository_audit, settings.CLEAR_MEMORY_ON_START)
+    scheduler.start()
+    application.state.scheduler = scheduler
+    try:
+        yield
+    finally:
+        scheduler.close()
+
+
+app = FastAPI(title="CredForge Web", version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -115,8 +132,7 @@ class AuditPhaseHandler(logging.Handler):
             job = _read_json(path, {})
             if not job or job.get("status") != "running":
                 return
-            job["phase"] = {"code": code, "label": label, "progress": progress}
-            _write_json(path, job)
+            update_job(path, {"phase": {"code": code, "label": label, "progress": progress}}, {"running"})
             self.last_code = code
             return
 
@@ -134,18 +150,11 @@ def _dataset_path(dataset_id: str) -> Path:
 
 
 def _read_json(path: Path, default: Any) -> Any:
-    try:
-        if not path.exists():
-            return default
-        text = path.read_text(encoding="utf-8")
-        return json.loads(text) if text.strip() else default
-    except Exception:
-        return default
+    return read_json(path, default)
 
 
 def _write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    write_json(path, data)
 
 
 def _safe_name(filename: str) -> str:
@@ -958,28 +967,28 @@ def _run_audit(job_id: str) -> None:
     if not job:
         return
 
-    job.update({"status": "running", "started_at": _now(), "error": None})
-    _write_json(path, job)
+    job = update_job(path, {"status": "running", "started_at": _now(), "error": None}, {"queued"})
+    if job["status"] != "running":
+        return
 
     phase_handler = AuditPhaseHandler(job_id)
+    phase_handler.thread_id = threading.get_ident()
     logging.getLogger().addHandler(phase_handler)
     try:
         from src.graph.engine import AppEngine
 
-        engine = AppEngine(log_path=str(WEB_DATA / "logs" / job_id))
+        engine = AppEngine(log_path=str(WEB_DATA / "logs" / job_id), job_id=job_id)
         result = engine.run(
             {
                 "config_flags": job.get("config_flags", {}),
                 "audit_file_path": job["upload_path"],
             }
         )
-        job.update({"status": "completed", "finished_at": _now(), "result": result})
+        update_job(path, {"status": "completed", "finished_at": _now(), "result": result, "phase": None}, {"running"})
     except Exception as exc:
-        job.update({"status": "failed", "finished_at": _now(), "error": str(exc)})
+        update_job(path, {"status": "failed", "finished_at": _now(), "error": str(exc), "phase": None}, {"running"})
     finally:
         logging.getLogger().removeHandler(phase_handler)
-        job.pop("phase", None)
-        _write_json(path, job)
 
 
 def _set_job_phase(
@@ -990,7 +999,7 @@ def _set_job_phase(
     progress: int,
 ) -> None:
     job["phase"] = {"code": code, "label": label, "progress": progress}
-    _write_json(path, job)
+    update_job(path, {"phase": job["phase"], "status": job["status"], "started_at": job.get("started_at")}, {"running"})
 
 
 def _normalize_github_url(url: str) -> tuple[str, str]:
@@ -1072,7 +1081,9 @@ def _run_repository_audit(job_id: str) -> None:
     if not job:
         return
 
-    job.update({"status": "running", "started_at": _now(), "error": None})
+    job = update_job(path, {"status": "running", "started_at": _now(), "error": None}, {"queued"})
+    if job["status"] != "running":
+        return
     clone_path = REPO_DIR / job_id
     phase_handler: AuditPhaseHandler | None = None
     try:
@@ -1099,33 +1110,31 @@ def _run_repository_audit(job_id: str) -> None:
         bundle_path.write_text(bundle, encoding="utf-8")
         job["upload_path"] = str(bundle_path)
         job["filename"] = f"{repo_name} · GitHub 仓库"
-        job.pop("phase", None)
-        _write_json(path, job)
+        update_job(path, {"repository": repository, "upload_path": str(bundle_path), "filename": job["filename"], "phase": None}, {"running"})
 
         from src.graph.engine import AppEngine
 
         phase_handler = AuditPhaseHandler(job_id)
+        phase_handler.thread_id = threading.get_ident()
         logging.getLogger().addHandler(phase_handler)
-        engine = AppEngine(log_path=str(WEB_DATA / "logs" / job_id))
+        engine = AppEngine(log_path=str(WEB_DATA / "logs" / job_id), job_id=job_id)
         result = engine.run(
             {
                 "config_flags": job.get("config_flags", {}),
                 "audit_file_path": str(bundle_path),
             }
         )
-        job.update({"status": "completed", "finished_at": _now(), "result": result})
+        update_job(path, {"status": "completed", "finished_at": _now(), "result": result, "phase": None}, {"running"})
     except subprocess.TimeoutExpired:
-        job.update({"status": "failed", "finished_at": _now(), "error": "GitHub 仓库下载超时"})
+        update_job(path, {"status": "failed", "finished_at": _now(), "error": "GitHub 仓库下载超时", "phase": None}, {"running"})
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "clone failed").strip().splitlines()[-1]
-        job.update({"status": "failed", "finished_at": _now(), "error": f"无法获取公开仓库：{detail}"})
+        update_job(path, {"status": "failed", "finished_at": _now(), "error": f"无法获取公开仓库：{detail}", "phase": None}, {"running"})
     except Exception as exc:
-        job.update({"status": "failed", "finished_at": _now(), "error": str(exc)})
+        update_job(path, {"status": "failed", "finished_at": _now(), "error": str(exc), "phase": None}, {"running"})
     finally:
         if phase_handler:
             logging.getLogger().removeHandler(phase_handler)
-        job.pop("phase", None)
-        _write_json(path, job)
         shutil.rmtree(clone_path, ignore_errors=True)
 
 
@@ -1249,7 +1258,8 @@ async def detect_chat_secrets(request: Request, username: str = Depends(require_
 def studio_overview(username: str = Depends(require_user)) -> dict[str, Any]:
     audits = [_read_json(path, {}) for path in AUDIT_DIR.glob("*.json")]
     datasets = [_read_json(path, {}) for path in DATASET_DIR.glob("*/manifest.json")]
-    templates = _read_json(MEMORY_PATH, [])
+    from src.memory.recipe_store import RecipeStore
+    templates = RecipeStore(str(MEMORY_PATH)).list_recipes()
     completed = [job for job in audits if job.get("status") == "completed"]
     running = [job for job in audits if job.get("status") in {"queued", "running"}]
     dataset_jobs = [job for job in audits if job.get("kind") == "dataset_sample"]
@@ -1278,11 +1288,12 @@ def studio_overview(username: str = Depends(require_user)) -> dict[str, Any]:
 def list_datasets(username: str = Depends(require_user)) -> list[dict[str, Any]]:
     datasets = []
     for path in DATASET_DIR.glob("*/manifest.json"):
-        dataset = _read_json(path, {})
-        if dataset:
-            _sync_dataset_run_state(dataset)
-            _write_json(path, dataset)
-            datasets.append(dataset)
+        with lock_for(path):
+            dataset = _read_json(path, {})
+            if dataset:
+                _sync_dataset_run_state(dataset)
+                _write_json(path, dataset)
+                datasets.append(dataset)
     datasets = sorted(
         datasets,
         key=lambda item: (str(item.get("last_run_at") or item.get("created_at") or ""), str(item.get("id") or "")),
@@ -1314,60 +1325,88 @@ def create_demo_dataset(username: str = Depends(require_user)) -> dict[str, Any]
 
 @app.get("/api/datasets/{dataset_id}")
 def get_dataset(dataset_id: str, username: str = Depends(require_user)) -> dict[str, Any]:
-    dataset = _read_json(_dataset_path(dataset_id), {})
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-    _sync_dataset_run_state(dataset)
-    _write_json(_dataset_path(dataset_id), dataset)
-    return dataset
+    path = _dataset_path(dataset_id)
+    with lock_for(path):
+        dataset = _read_json(path, {})
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        _sync_dataset_run_state(dataset)
+        _write_json(path, dataset)
+        return dataset
 
 
 @app.post("/api/datasets/{dataset_id}/audits")
 async def run_dataset_audits(
     dataset_id: str,
     request: Request,
-    background_tasks: BackgroundTasks,
     username: str = Depends(require_user),
 ) -> dict[str, Any]:
-    dataset = _read_json(_dataset_path(dataset_id), {})
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
     body = await request.json()
     demo_mode = bool(body.get("demo_mode", True))
     rerun = bool(body.get("rerun", False))
 
-    jobs = []
-    for sample in dataset.get("samples") or []:
-        if sample.get("audit_job_id") and not rerun:
-            existing = _read_json(_job_path(str(sample["audit_job_id"])), {})
-            if existing:
-                sample["audit_status"] = existing.get("status")
-                jobs.append(_public_job(existing))
-                continue
-        job = _create_dataset_sample_job(dataset, sample, username, demo_mode)
-        jobs.append(_public_job(job))
-        if not demo_mode:
-            background_tasks.add_task(_run_audit, job["id"])
+    from src.web.scheduler import QueueFullError
 
-    dataset["run_status"] = "completed" if demo_mode else "running"
-    dataset["last_run_at"] = _now()
-    dataset["last_run_mode"] = "demo" if demo_mode else "live"
-    dataset["evaluation"] = _evaluate_dataset(dataset)
-    _write_json(_dataset_path(dataset_id), dataset)
-    return {
-        "dataset": _public_dataset(dataset),
-        "jobs": jobs,
-    }
+    scheduler = request.app.state.scheduler
+    path = _dataset_path(dataset_id)
+    with lock_for(path):
+        dataset = _read_json(path, {})
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        original_dataset = copy.deepcopy(dataset)
+        new_samples = []
+        for sample in dataset.get("samples") or []:
+            if sample.get("audit_job_id") and not rerun and _read_json(_job_path(str(sample["audit_job_id"])), {}):
+                continue
+            new_samples.append(sample)
+        try:
+            with scheduler.reservation(0 if demo_mode else len(new_samples)):
+                jobs = []
+                created_ids = []
+                try:
+                    for sample in dataset.get("samples") or []:
+                        if sample.get("audit_job_id") and not rerun:
+                            existing = _read_json(_job_path(str(sample["audit_job_id"])), {})
+                            if existing:
+                                sample["audit_status"] = existing.get("status")
+                                jobs.append(_public_job(existing))
+                                continue
+                        job = _create_dataset_sample_job(dataset, sample, username, demo_mode)
+                        created_ids.append(job["id"])
+                        jobs.append(_public_job(job))
+                    dataset["run_status"] = "completed" if demo_mode else "running"
+                    dataset["last_run_at"] = _now()
+                    dataset["last_run_mode"] = "demo" if demo_mode else "live"
+                    dataset["evaluation"] = _evaluate_dataset(dataset)
+                    _write_json(path, dataset)
+                except Exception:
+                    for created_id in created_ids:
+                        _job_path(created_id).unlink(missing_ok=True)
+                    _write_json(path, original_dataset)
+                    raise
+                if not demo_mode:
+                    try:
+                        scheduler.publish(created_ids)
+                    except Exception:
+                        for created_id in created_ids:
+                            _job_path(created_id).unlink(missing_ok=True)
+                        _write_json(path, original_dataset)
+                        raise
+        except QueueFullError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        return {"dataset": _public_dataset(dataset), "jobs": jobs}
 
 
 @app.get("/api/datasets/{dataset_id}/evaluation")
 def get_dataset_evaluation(dataset_id: str, username: str = Depends(require_user)) -> dict[str, Any]:
-    dataset = _read_json(_dataset_path(dataset_id), {})
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-    _sync_dataset_run_state(dataset)
-    _write_json(_dataset_path(dataset_id), dataset)
-    return dataset["evaluation"]
+    path = _dataset_path(dataset_id)
+    with lock_for(path):
+        dataset = _read_json(path, {})
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        _sync_dataset_run_state(dataset)
+        _write_json(path, dataset)
+        return dataset["evaluation"]
 
 
 @app.get("/api/investigator/context")
@@ -1384,7 +1423,7 @@ def investigator_context(username: str = Depends(require_user)) -> dict[str, Any
 
 @app.post("/api/audits")
 async def create_audit(
-    background_tasks: BackgroundTasks,
+    request: Request,
     file: UploadFile = File(...),
     enable_memory: bool = Form(True),
     enable_diagnosis: bool = Form(True),
@@ -1393,11 +1432,6 @@ async def create_audit(
     job_id = uuid.uuid4().hex
     filename = _safe_name(file.filename or "upload.bin")
     upload_path = UPLOAD_DIR / f"{job_id}_{filename}"
-
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-    upload_path.write_bytes(content)
 
     job = {
         "id": job_id,
@@ -1415,15 +1449,38 @@ async def create_audit(
         },
         "result": None,
     }
-    _write_json(_job_path(job_id), job)
-    background_tasks.add_task(_run_audit, job_id)
+    from src.web.scheduler import QueueFullError
+
+    try:
+        with request.app.state.scheduler.reservation(1):
+            try:
+                with upload_path.open("wb") as handle:
+                    size = 0
+                    while chunk := await file.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > 100 * 1024 * 1024:
+                            raise HTTPException(status_code=413, detail="Upload exceeds 100 MiB")
+                        handle.write(chunk)
+                if size == 0:
+                    raise HTTPException(status_code=400, detail="Uploaded file is empty")
+                _write_json(_job_path(job_id), job)
+            except Exception:
+                upload_path.unlink(missing_ok=True)
+                _job_path(job_id).unlink(missing_ok=True)
+                raise
+            request.app.state.scheduler.publish([job_id])
+    except Exception as exc:
+        upload_path.unlink(missing_ok=True)
+        _job_path(job_id).unlink(missing_ok=True)
+        if isinstance(exc, QueueFullError):
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        raise
     return _public_job(job)
 
 
 @app.post("/api/repository-audits")
 async def create_repository_audit(
     request: Request,
-    background_tasks: BackgroundTasks,
     username: str = Depends(require_user),
 ) -> dict[str, Any]:
     body = await request.json()
@@ -1454,8 +1511,17 @@ async def create_repository_audit(
         "repository": None,
         "result": None,
     }
-    _write_json(_job_path(job_id), job)
-    background_tasks.add_task(_run_repository_audit, job_id)
+    from src.web.scheduler import QueueFullError
+
+    try:
+        with request.app.state.scheduler.reservation(1):
+            _write_json(_job_path(job_id), job)
+            request.app.state.scheduler.publish([job_id])
+    except Exception as exc:
+        _job_path(job_id).unlink(missing_ok=True)
+        if isinstance(exc, QueueFullError):
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        raise
     return _public_job(job)
 
 
@@ -1489,9 +1555,8 @@ def get_audit_logs(job_id: str, username: str = Depends(require_user)) -> dict[s
 
 @app.get("/api/templates")
 def list_templates(username: str = Depends(require_user)) -> list[dict[str, Any]]:
-    data = _read_json(MEMORY_PATH, [])
-    if not isinstance(data, list):
-        return []
+    from src.memory.recipe_store import RecipeStore
+    data = RecipeStore(str(MEMORY_PATH)).list_recipes()
     return [{"id": idx, **item} for idx, item in enumerate(data)]
 
 
@@ -1502,9 +1567,7 @@ async def add_template(request: Request, username: str = Depends(require_user)) 
     if any(not body.get(field) for field in required):
         raise HTTPException(status_code=400, detail="key_type, key_keys and code_template are required")
 
-    data = _read_json(MEMORY_PATH, [])
-    if not isinstance(data, list):
-        data = []
+    from src.memory.recipe_store import RecipeStore
     item = {
         "key_type": str(body["key_type"]),
         "key_keys": list(body["key_keys"]),
@@ -1518,9 +1581,8 @@ async def add_template(request: Request, username: str = Depends(require_user)) 
         "created_at": _now(),
         "created_by": username,
     }
-    data.append(item)
-    _write_json(MEMORY_PATH, data)
-    return {"id": len(data) - 1, **item}
+    index = RecipeStore(str(MEMORY_PATH)).append_manual(item)
+    return {"id": index, **item}
 
 
 @app.post("/api/audits/{job_id}/templates/{credential_id}")
@@ -1565,11 +1627,7 @@ def save_audit_template(
 
     store = RecipeStore(str(MEMORY_PATH))
     key_keys = list(key_data.keys())
-    existing = store.search_no_count(key_type, key_keys)
-    if existing:
-        return {"saved": False, "message": "模板已存在", "template": existing}
-
-    store.add_recipe(
+    added = store.add_recipe(
         key_type=key_type,
         key_keys=key_keys,
         code_template=template_code,
@@ -1577,8 +1635,8 @@ def save_audit_template(
     )
     saved = store.search_no_count(key_type, key_keys)
     return {
-        "saved": True,
-        "message": "模板已脱敏并保存",
+        "saved": added,
+        "message": "模板已脱敏并保存" if added else "模板已存在",
         "template": saved,
         "created_by": username,
     }
@@ -1586,9 +1644,7 @@ def save_audit_template(
 
 @app.delete("/api/templates/{template_id}")
 def delete_template(template_id: int, username: str = Depends(require_user)) -> dict[str, bool]:
-    data = _read_json(MEMORY_PATH, [])
-    if not isinstance(data, list) or template_id < 0 or template_id >= len(data):
+    from src.memory.recipe_store import RecipeStore
+    if not RecipeStore(str(MEMORY_PATH)).delete_at(template_id):
         raise HTTPException(status_code=404, detail="Template not found")
-    data.pop(template_id)
-    _write_json(MEMORY_PATH, data)
     return {"ok": True}

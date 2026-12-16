@@ -34,6 +34,10 @@ class Settings:
         self.BASE_IMAGE = self._app_config.get("base_image", "argus_runtime:0.2.0")
         self.MAX_FIX_RETRIES = int(self._app_config.get("max_fix_retries", 3))
         self.CLEAR_MEMORY_ON_START = self._app_config.get("clear_memory_on_start", False)
+        self.MAX_CONCURRENT_AUDITS = int(self._app_config.get("max_concurrent_audits", 2))
+        self.MAX_QUEUED_AUDITS = int(self._app_config.get("max_queued_audits", 500))
+        if self.MAX_CONCURRENT_AUDITS < 1 or self.MAX_QUEUED_AUDITS < 1:
+            raise ValueError("Audit concurrency and queue capacity must be positive")
         os.environ["CUDA_VISIBLE_DEVICES"] = self.CUDA_DEVICE
 
         # Media extraction config (Gemini API)
@@ -70,6 +74,9 @@ class Settings:
         self.CONTAINER_PIP_MIRROR = self._container_config.get("pip_mirror", "https://pypi.tuna.tsinghua.edu.cn/simple")
         self.CONTAINER_SSL_VERIFY = self._container_config.get("ssl_verify", True)
         self.CONTAINER_CODE_TIMEOUT = int(self._container_config.get("code_timeout", 30))
+        self.CONTAINER_MEMORY_LIMIT = self._container_config.get("memory_limit", "1g")
+        self.CONTAINER_NANO_CPUS = int(self._container_config.get("nano_cpus", 1000000000))
+        self.CONTAINER_PIDS_LIMIT = int(self._container_config.get("pids_limit", 128))
 
     # 返回 CredForge-Source code\CredForge（项目根目录）
     def _resolve_base_path(self) -> Path:

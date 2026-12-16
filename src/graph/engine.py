@@ -31,11 +31,13 @@ class AppEngine:
 	_memory_cleared = False
 	_memory_lock = threading.Lock()
 
-	def __init__(self, log_path: Optional[str] = None):
+	def __init__(self, log_path: Optional[str] = None, job_id: Optional[str] = None):
 		self._maybe_clear_memory()
 		self.workflow, self.runner = create_workflow()
+		self.runner.job_id = job_id
 		self.log_manager = ArtifactManager(log_path or settings.LOG_PATH / settings.run_id)
 		self.logger = logging.getLogger("AppEngine")
+		self.job_id = job_id
 
 	@classmethod
 	def _maybe_clear_memory(cls):
@@ -227,17 +229,13 @@ class AppEngine:
 		log_buffer = io.StringIO()
 		stream_handler = logging.StreamHandler(log_buffer)
 		stream_handler.setLevel(logging.DEBUG)
+		thread_id = threading.get_ident()
+		stream_handler.addFilter(lambda record: record.thread == thread_id)
 		stream_handler.setFormatter(
 			logging.Formatter('%(asctime)s - [%(levelname)s] - [%(name)s] - %(message)s')
 		)
 
 		root_logger = logging.getLogger()
-		original_root_level = root_logger.level
-		original_disable_level = logging.root.manager.disable
-		if original_disable_level != logging.NOTSET:
-			logging.disable(logging.NOTSET)
-		if original_root_level > logging.INFO:
-			root_logger.setLevel(logging.INFO)
 		root_logger.addHandler(stream_handler)
 
 		current_state: GraphState = initial_state
@@ -268,7 +266,7 @@ class AppEngine:
 
 					# 保存状态快照到日志目录（不写入输出 JSON）
 					state_copy = copy.deepcopy(current_state)
-					save_state_snapshot(state_copy, node_name, step_idx)
+					save_state_snapshot(state_copy, node_name, step_idx, self.log_manager.base_path if self.job_id else None)
 
 					# 保存生成器脚本
 					if node_name == "generator":
@@ -332,8 +330,6 @@ class AppEngine:
 				root_logger.removeHandler(stream_handler)
 			except Exception:
 				pass
-			finally:
-				root_logger.setLevel(original_root_level)
 			log_contents = log_buffer.getvalue() or ""
 			log_buffer.close()
 			log_lines = [line for line in log_contents.splitlines()] if log_contents else []
@@ -357,6 +353,3 @@ class AppEngine:
 				root_logger.removeHandler(stream_handler)
 			except Exception:
 				pass
-			finally:
-				root_logger.setLevel(original_root_level)
-				logging.disable(original_disable_level)

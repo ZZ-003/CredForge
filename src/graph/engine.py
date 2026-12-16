@@ -244,7 +244,8 @@ class AppEngine:
 		fixer_count = 0
 
 		try:
-			# 逐步执行工作流，接收每一步完成的节点及其返回的状态更新增量，并加入到 current_state 中
+			# workflow 是在 topology.py:L149 创建的，该版本的 compile() 的底层函数在构造对象时显式传入stream_mode="updates", 覆盖了 .stream() 下的默认值 values 
+			# 逐步执行工作流，接收每一步完成的节点名称及其 State 更新，并加入到 current_state 中
 			for event in self.workflow.stream(initial_state):
 				step_idx += 1
 				for node_name, state_update in event.items():

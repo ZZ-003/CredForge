@@ -1,7 +1,6 @@
 .venv/
 .screenshots/
 .env
-config/config.toml
 logs/
 memory/memory_store.json
 memory/.gitkeep
@@ -20,3 +19,6 @@ tests/
 temp_deepseek_key.py
 __pycache__
 .trae
+memory/.backup
+memory/memory_store.mirror.lock
+memory/memory_store.sqlite3*

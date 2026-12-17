@@ -34,9 +34,6 @@ def bootstrap_runtime_files(root: Path) -> None:
     copy_tree_if_missing(resources / "runtime_build", root / "runtime_build")
     (root / "memory").mkdir(parents=True, exist_ok=True)
     (root / "web_data").mkdir(parents=True, exist_ok=True)
-    memory_file = root / "memory" / "memory_store.json"
-    if not memory_file.exists():
-        memory_file.write_text("[]\n", encoding="utf-8")
 
 
 def open_browser_later(url: str) -> None:

@@ -144,7 +144,7 @@ class NodeLearner:
                             learner_record.memory_saved = bool(added)
                             if not added and hasattr(self.memory, "increment_success_count"):
                                 self.memory.increment_success_count(learner_record.key_type, learner_record.key_keys)
-                            memory_path = getattr(self.memory, "store_path", None)
+                            memory_path = getattr(self.memory, "db_path", None)
                             learner_record.memory_path = str(memory_path) if memory_path else None
                         else:
                             # 使用 search_no_count 来检查是否存在（不计入 hit_count）
@@ -166,7 +166,7 @@ class NodeLearner:
                                     commands=learner_record.commands,
                                 )
                                 learner_record.memory_saved = True
-                                memory_path = getattr(self.memory, "store_path", None)
+                                memory_path = getattr(self.memory, "db_path", None)
                                 learner_record.memory_path = str(memory_path) if memory_path else None
                             else:
                                 learner_record.memory_saved = False

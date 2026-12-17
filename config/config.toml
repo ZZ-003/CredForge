@@ -1,0 +1,65 @@
+[extractor_agent]
+agent_name = "extractor_agent"
+base_url = "https://api.gpt.ge/v1"                 # 对接服务器 url https://api.v36.cm/v1
+model = "gpt-5.2"                                  # 使用 qwen3-14b 开源模型
+api_key_name = "ZHOULIU1_API_KEY"
+temperature = 0.0
+top_p = 1.0
+
+[generator_agent]
+agent_name = "generator_agent"
+base_url = "https://api.gpt.ge/v1"                 # 对接服务器 url
+model = "gpt-5.2"                                  # 使用 qwen3-14b 开源模型
+api_key_name = "ZHOULIU1_API_KEY"
+temperature = 0.5
+top_p = 0.9
+
+
+[fixer_agent]
+agent_name = "fixer_agent"
+base_url = "https://api.gpt.ge/v1"                 # 对接服务器 url
+model = "gpt-5.2"                                  # 使用 qwen3-14b 开源模型
+api_key_name = "ZHOULIU1_API_KEY"
+temperature = 0.5
+top_p = 0.9
+
+[app]
+model_files_path = "model_files"
+cuda_device = "2"
+base_image = "argus_runtime:0.2.0"
+max_fix_retries = 3                                 # fixer 最大重试次数
+clear_memory_on_start = false                       # Web 审计之间保留已学习和手工保存的模板
+# memory_backend = "json"
+# memory_mirror = true
+max_concurrent_audits = 2
+max_queued_audits = 500
+
+# ── 多模态媒体提取 ──────────────
+[media]
+base_url = "https://api.gpt.ge/v1"                # 对接服务器 url
+native_base_url = "https://api.v36.cm"             # 对接服务器 url
+api_key_name = "ZHOULIU1_API_KEY"
+model = "gemini-3.7-flash"                         # Qwen2.5-Omni-7B 图片/视频/音频共用模型
+timeout = 120.0                                    # API 超时秒数
+jpeg_quality = 85                                  # 视频抽帧 JPEG 压缩质量
+
+# 视频抽帧参数
+video_frame_interval = 30                          # 每隔多少帧抽一帧
+video_pixel_diff_threshold = 0.005                 # 像素差异率阈值，低于此值跳过帧
+video_text_similarity = 0.85                       # 文本去重 Jaccard 阈值
+# Prompts → config/prompts/ocr_prompt.yaml, transcribe_prompt.yaml
+
+# ── 容器沙箱 & 网络代理配置 ──────────────────────────
+[container]
+proxy_enabled = false                                   # 是否启用容器代理
+proxy_host = "172.21.48.1"                              # Windows 宿主机代理地址（WSL2）
+proxy_port = "7890"                                     # 代理端口 本主机上 clash verge 的监听端口是 7890
+no_proxy = "localhost,127.0.0.1,172.17.0.1,host.docker.internal"   # 本地测试服务不走代理
+# hf_endpoint = "https://hf-mirror.com"                   # Hugging Face 镜像站
+pip_mirror = "https://pypi.tuna.tsinghua.edu.cn/simple"   # pip 镜像源（运行时注入容器，无需重建镜像）
+# ssl_verify = false                                      # 容器内是否验证 SSL 证书（代理可能导致 SSL 错误）
+ssl_verify = true                                      # 容器内是否验证 SSL 证书（代理可能导致 SSL 错误）
+code_timeout = 30                                      # 容器内脚本执行超时（秒）
+memory_limit = "1g"
+nano_cpus = 1000000000
+pids_limit = 128

@@ -34,6 +34,8 @@ class Settings:
         self.BASE_IMAGE = self._app_config.get("base_image", "argus_runtime:0.2.0")
         self.MAX_FIX_RETRIES = int(self._app_config.get("max_fix_retries", 3))
         self.CLEAR_MEMORY_ON_START = self._app_config.get("clear_memory_on_start", False)
+        if self.CLEAR_MEMORY_ON_START:
+            raise ValueError("SQLite memory requires clear_memory_on_start=false")
         self.MAX_CONCURRENT_AUDITS = int(self._app_config.get("max_concurrent_audits", 2))
         self.MAX_QUEUED_AUDITS = int(self._app_config.get("max_queued_audits", 500))
         if self.MAX_CONCURRENT_AUDITS < 1 or self.MAX_QUEUED_AUDITS < 1:
